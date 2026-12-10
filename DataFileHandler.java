@@ -15,7 +15,7 @@ public class DataFileHandler {
      * @return Масив об'єктів Short.
      */
     public static Short[] loadArrayFromFile(String filePath) {
-        Short[] temporaryArray = new Short[1000];
+        Short[] temporaryArray = new Short[100000];
         int currentIndex = 0;
 
         try (BufferedReader fileReader = new BufferedReader(new FileReader(filePath))) {

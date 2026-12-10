@@ -2,6 +2,7 @@
 public class BasicDataOperations {
     static final String PATH_TO_DATA_FILE = "list/short.data";
     static final String SORTED_FILE_PREFIX = "list/Short.sorted";
+    static final String SELECTION_FILE_PREFIX = "list/Short.selection";
 
     public static void main(String[] args) {
         if (args.length != 3 && args.length != 4) {
