@@ -1,12 +1,10 @@
-import java.util.AbstractMap;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Клас BasicDataOperationsUsingMap реалізує операції з колекціями типу Map для зберігання пар ключ-значення.
@@ -16,7 +14,7 @@ import java.util.Objects;
  * <p>Операції, які виконуються для кожного типу Map:</p>
  * <ul>
  *   <li>пошук за ключем;</li>
- *   <li>пошук за значенням (сортування списку пар + binarySearch);</li>
+ *   <li>пошук за значенням (потік пар, filter() і findFirst() з Optional);</li>
  *   <li>виведення пар ключ-значення на консоль до і після сортування;</li>
  *   <li>сортування за ключами;</li>
  *   <li>визначення найменшого й найбільшого ключа;</li>
@@ -31,12 +29,6 @@ public class BasicDataOperationsUsingMap {
 
     private static final String VALUE_TO_SEARCH_AND_DELETE = "Флора";
     private static final String VALUE_TO_ADD = "Букет";
-
-    /**
-     * Компаратор для сортування Map.Entry за значеннями String (назвою квіткової крамниці).
-     * Використовує природний порядок рядків - String.compareTo().
-     */
-    private static final Comparator<Map.Entry<Orchid, String>> FLOWER_SHOP_COMPARATOR = Map.Entry.comparingByValue();
 
     private HashMap<Orchid, String> hashMap;
     private LinkedHashMap<Orchid, String> linkedHashMap;
@@ -83,8 +75,8 @@ public class BasicDataOperationsUsingMap {
          * <p>Критерій порівняння: рід (genus) за зростанням, а для однакових родів -
          * кількість квіток (flowerCount) за спаданням.</p>
          *
-         * <p>Метод використовується Collections.sort() і Collections.min()/max()
-         * для впорядкування ключів.</p>
+         * <p>Метод використовується в Stream API: sorted(Map.Entry.comparingByKey())
+         * і min()/max() з посиланням Orchid::compareTo.</p>
          *
          * <p>Метод узгоджений з equals(): compareTo() повертає 0 тоді й лише тоді,
          * коли genus і flowerCount однакові, тобто коли equals() повертає true.</p>
@@ -192,16 +184,16 @@ public class BasicDataOperationsUsingMap {
         System.out.println("\n=== Пари ключ-значення в HashMap ===");
         long timeStart = System.nanoTime();
 
-        for (Map.Entry<Orchid, String> entry : hashMap.entrySet()) {
-            System.out.println("  " + entry.getKey() + " -> " + entry.getValue());
-        }
+        // forEach() приймає Consumer: лямбда-вираз друкує кожну пару
+        hashMap.entrySet().forEach(entry ->
+                System.out.println("  " + entry.getKey() + " -> " + entry.getValue()));
 
         PerformanceTracker.displayOperationTime(timeStart, "виведення пар ключ-значення в HashMap");
     }
 
     /**
      * Сортує HashMap за ключами.
-     * Використовує Collections.sort() з природним порядком Orchid (Orchid.compareTo())
+     * Використовує потік пар, відсортований за природним порядком Orchid (Orchid.compareTo()),
      * і перезаписує hashMap новою HashMap, заповненою у відсортованому порядку.
      *
      * <p>Увага: HashMap не зберігає порядок додавання, тому після сортування порядок
@@ -210,18 +202,21 @@ public class BasicDataOperationsUsingMap {
     private void sortHashMap() {
         long timeStart = System.nanoTime();
 
-        // Створюємо список ключів і сортуємо за природним порядком Orchid
-        List<Orchid> sortedKeys = new ArrayList<>(hashMap.keySet());
-        Collections.sort(sortedKeys);
-
-        // Створюємо нову HashMap і додаємо пари у порядку відсортованих ключів
-        HashMap<Orchid, String> sortedHashMap = new HashMap<>();
-        for (Orchid key : sortedKeys) {
-            sortedHashMap.put(key, hashMap.get(key));
-        }
-
-        // Перезаписуємо оригінальну hashMap
-        hashMap = sortedHashMap;
+        // 1) entrySet().stream() - перетворюємо пари ключ-значення в потік
+        // 2) sorted(Map.Entry.comparingByKey()) - сортуємо за ключами: Orchid.compareTo()
+        // 3) collect(Collectors.toMap(...)) - збираємо відсортовані пари в нову HashMap:
+        //    - Map.Entry::getKey - екстрактор ключа
+        //    - Map.Entry::getValue - екстрактор значення
+        //    - (e1, e2) -> e1 - функція злиття для однакових ключів (береться перше значення)
+        //    - HashMap::new - конструктор Map, у яку збирається результат
+        hashMap = hashMap.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .collect(Collectors.toMap(
+                        Map.Entry::getKey,
+                        Map.Entry::getValue,
+                        (e1, e2) -> e1,
+                        HashMap::new
+                ));
 
         PerformanceTracker.displayOperationTime(timeStart, "сортування HashMap за ключами");
     }
@@ -247,28 +242,24 @@ public class BasicDataOperationsUsingMap {
 
     /**
      * Здійснює пошук елемента за значенням в HashMap.
-     * Сортує список Map.Entry за значеннями та використовує бінарний пошук.
+     * Перебирає потік пар Map.Entry і повертає першу пару із заданим значенням (Optional).
      */
     void findByValueInHashMap() {
         long timeStart = System.nanoTime();
 
-        // Створюємо список пар та сортуємо його за значеннями
-        List<Map.Entry<Orchid, String>> entries = new ArrayList<>(hashMap.entrySet());
-        Collections.sort(entries, FLOWER_SHOP_COMPARATOR);
+        // filter() залишає пари із заданим значенням, findFirst() повертає першу з них
+        Optional<Map.Entry<Orchid, String>> foundEntry = hashMap.entrySet().stream()
+                .filter(entry -> VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue()))
+                .findFirst();
 
-        // Тимчасова пара для пошуку: ключ не потрібен, порівнюється лише значення
-        Map.Entry<Orchid, String> searchEntry = new AbstractMap.SimpleEntry<>(null, VALUE_TO_SEARCH_AND_DELETE);
+        PerformanceTracker.displayOperationTime(timeStart, "пошук за значенням в HashMap");
 
-        int position = Collections.binarySearch(entries, searchEntry, FLOWER_SHOP_COMPARATOR);
-
-        PerformanceTracker.displayOperationTime(timeStart, "бінарний пошук за значенням в HashMap");
-
-        if (position >= 0) {
-            Map.Entry<Orchid, String> foundEntry = entries.get(position);
-            System.out.println("Квіткову крамницю '" + VALUE_TO_SEARCH_AND_DELETE + "' знайдено. Орхідея: " + foundEntry.getKey());
-        } else {
-            System.out.println("Квіткова крамниця '" + VALUE_TO_SEARCH_AND_DELETE + "' відсутня в HashMap.");
-        }
+        // ifPresentOrElse(): перша дія - якщо пару знайдено, друга - якщо Optional порожній
+        foundEntry.ifPresentOrElse(
+                entry -> System.out.println("Квіткову крамницю '" + VALUE_TO_SEARCH_AND_DELETE
+                        + "' знайдено. Орхідея: " + entry.getKey()),
+                () -> System.out.println("Квіткова крамниця '" + VALUE_TO_SEARCH_AND_DELETE
+                        + "' відсутня в HashMap."));
     }
 
     /**
@@ -284,8 +275,9 @@ public class BasicDataOperationsUsingMap {
 
         long timeStart = System.nanoTime();
 
-        Orchid minKey = Collections.min(hashMap.keySet());
-        Orchid maxKey = Collections.max(hashMap.keySet());
+        // min() і max() перебирають потік ключів і повертають Optional<Orchid>; Map не порожня
+        Orchid minKey = hashMap.keySet().stream().min(Orchid::compareTo).orElseThrow();
+        Orchid maxKey = hashMap.keySet().stream().max(Orchid::compareTo).orElseThrow();
 
         PerformanceTracker.displayOperationTime(timeStart, "визначення найменшого й найбільшого ключа в HashMap");
 
@@ -324,22 +316,20 @@ public class BasicDataOperationsUsingMap {
 
     /**
      * Видаляє записи з HashMap за значенням.
-     * Спочатку збирає ключі в окремий список, а потім видаляє їх: видалення під час
-     * перебору entrySet() викликало б ConcurrentModificationException.
+     * Спочатку збирає ключі потоком в окремий список, а потім видаляє їх: видалення під час
+     * обходу entrySet() викликало б ConcurrentModificationException.
      */
     void removeByValueFromHashMap() {
         long timeStart = System.nanoTime();
 
-        List<Orchid> keysToRemove = new ArrayList<>();
-        for (Map.Entry<Orchid, String> entry : hashMap.entrySet()) {
-            if (VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue())) {
-                keysToRemove.add(entry.getKey());
-            }
-        }
-
-        for (Orchid key : keysToRemove) {
-            hashMap.remove(key);
-        }
+        // спочатку збираємо ключі пар із заданим значенням у список,
+        // потім видаляємо їх: змінювати Map під час обходу її потоку не можна
+        List<Orchid> keysToRemove = hashMap.entrySet().stream()
+                .filter(entry -> VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue()))
+                .map(Map.Entry::getKey)
+                .toList();
+        // hashMap::remove - посилання на метод конкретного об'єкта: key -> hashMap.remove(key)
+        keysToRemove.forEach(hashMap::remove);
 
         PerformanceTracker.displayOperationTime(timeStart, "видалення за значенням з HashMap");
 
@@ -357,16 +347,16 @@ public class BasicDataOperationsUsingMap {
         System.out.println("\n=== Пари ключ-значення в LinkedHashMap ===");
         long timeStart = System.nanoTime();
 
-        for (Map.Entry<Orchid, String> entry : linkedHashMap.entrySet()) {
-            System.out.println("  " + entry.getKey() + " -> " + entry.getValue());
-        }
+        // forEach() приймає Consumer: лямбда-вираз друкує кожну пару
+        linkedHashMap.entrySet().forEach(entry ->
+                System.out.println("  " + entry.getKey() + " -> " + entry.getValue()));
 
         PerformanceTracker.displayOperationTime(timeStart, "виведення пар ключ-значення в LinkedHashMap");
     }
 
     /**
      * Сортує LinkedHashMap за ключами.
-     * Використовує Collections.sort() з природним порядком Orchid (Orchid.compareTo())
+     * Використовує потік пар, відсортований за природним порядком Orchid (Orchid.compareTo()),
      * і перезаписує linkedHashMap новою LinkedHashMap, заповненою у відсортованому порядку.
      *
      * <p>LinkedHashMap запам'ятовує порядок додавання, тому після сортування пари
@@ -375,18 +365,21 @@ public class BasicDataOperationsUsingMap {
     private void sortLinkedHashMap() {
         long timeStart = System.nanoTime();
 
-        // Створюємо список ключів і сортуємо за природним порядком Orchid
-        List<Orchid> sortedKeys = new ArrayList<>(linkedHashMap.keySet());
-        Collections.sort(sortedKeys);
-
-        // Створюємо нову LinkedHashMap і додаємо пари у порядку відсортованих ключів
-        LinkedHashMap<Orchid, String> sortedLinkedHashMap = new LinkedHashMap<>();
-        for (Orchid key : sortedKeys) {
-            sortedLinkedHashMap.put(key, linkedHashMap.get(key));
-        }
-
-        // Перезаписуємо оригінальну linkedHashMap
-        linkedHashMap = sortedLinkedHashMap;
+        // 1) entrySet().stream() - перетворюємо пари ключ-значення в потік
+        // 2) sorted(Map.Entry.comparingByKey()) - сортуємо за ключами: Orchid.compareTo()
+        // 3) collect(Collectors.toMap(...)) - збираємо відсортовані пари в нову LinkedHashMap:
+        //    - Map.Entry::getKey - екстрактор ключа
+        //    - Map.Entry::getValue - екстрактор значення
+        //    - (e1, e2) -> e1 - функція злиття для однакових ключів (береться перше значення)
+        //    - LinkedHashMap::new - конструктор Map, у яку збирається результат
+        linkedHashMap = linkedHashMap.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .collect(Collectors.toMap(
+                        Map.Entry::getKey,
+                        Map.Entry::getValue,
+                        (e1, e2) -> e1,
+                        LinkedHashMap::new
+                ));
         // Тепер порядок додавання збігається з порядком ключів
         linkedHashMapSorted = true;
 
@@ -414,28 +407,24 @@ public class BasicDataOperationsUsingMap {
 
     /**
      * Здійснює пошук елемента за значенням в LinkedHashMap.
-     * Сортує список Map.Entry за значеннями та використовує бінарний пошук.
+     * Перебирає потік пар Map.Entry і повертає першу пару із заданим значенням (Optional).
      */
     void findByValueInLinkedHashMap() {
         long timeStart = System.nanoTime();
 
-        // Створюємо список пар та сортуємо його за значеннями
-        List<Map.Entry<Orchid, String>> entries = new ArrayList<>(linkedHashMap.entrySet());
-        Collections.sort(entries, FLOWER_SHOP_COMPARATOR);
+        // filter() залишає пари із заданим значенням, findFirst() повертає першу з них
+        Optional<Map.Entry<Orchid, String>> foundEntry = linkedHashMap.entrySet().stream()
+                .filter(entry -> VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue()))
+                .findFirst();
 
-        // Тимчасова пара для пошуку: ключ не потрібен, порівнюється лише значення
-        Map.Entry<Orchid, String> searchEntry = new AbstractMap.SimpleEntry<>(null, VALUE_TO_SEARCH_AND_DELETE);
+        PerformanceTracker.displayOperationTime(timeStart, "пошук за значенням в LinkedHashMap");
 
-        int position = Collections.binarySearch(entries, searchEntry, FLOWER_SHOP_COMPARATOR);
-
-        PerformanceTracker.displayOperationTime(timeStart, "бінарний пошук за значенням в LinkedHashMap");
-
-        if (position >= 0) {
-            Map.Entry<Orchid, String> foundEntry = entries.get(position);
-            System.out.println("Квіткову крамницю '" + VALUE_TO_SEARCH_AND_DELETE + "' знайдено. Орхідея: " + foundEntry.getKey());
-        } else {
-            System.out.println("Квіткова крамниця '" + VALUE_TO_SEARCH_AND_DELETE + "' відсутня в LinkedHashMap.");
-        }
+        // ifPresentOrElse(): перша дія - якщо пару знайдено, друга - якщо Optional порожній
+        foundEntry.ifPresentOrElse(
+                entry -> System.out.println("Квіткову крамницю '" + VALUE_TO_SEARCH_AND_DELETE
+                        + "' знайдено. Орхідея: " + entry.getKey()),
+                () -> System.out.println("Квіткова крамниця '" + VALUE_TO_SEARCH_AND_DELETE
+                        + "' відсутня в LinkedHashMap."));
     }
 
     /**
@@ -460,8 +449,8 @@ public class BasicDataOperationsUsingMap {
             maxKey = linkedHashMap.lastEntry().getKey();
         } else {
             // Порядок додавання не пов'язаний з compareTo() - потрібен перебір
-            minKey = Collections.min(linkedHashMap.keySet());
-            maxKey = Collections.max(linkedHashMap.keySet());
+            minKey = linkedHashMap.keySet().stream().min(Orchid::compareTo).orElseThrow();
+            maxKey = linkedHashMap.keySet().stream().max(Orchid::compareTo).orElseThrow();
         }
 
         PerformanceTracker.displayOperationTime(timeStart, "визначення найменшого й найбільшого ключа в LinkedHashMap");
@@ -503,22 +492,20 @@ public class BasicDataOperationsUsingMap {
 
     /**
      * Видаляє записи з LinkedHashMap за значенням.
-     * Спочатку збирає ключі в окремий список, а потім видаляє їх: видалення під час
-     * перебору entrySet() викликало б ConcurrentModificationException.
+     * Спочатку збирає ключі потоком в окремий список, а потім видаляє їх: видалення під час
+     * обходу entrySet() викликало б ConcurrentModificationException.
      */
     void removeByValueFromLinkedHashMap() {
         long timeStart = System.nanoTime();
 
-        List<Orchid> keysToRemove = new ArrayList<>();
-        for (Map.Entry<Orchid, String> entry : linkedHashMap.entrySet()) {
-            if (VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue())) {
-                keysToRemove.add(entry.getKey());
-            }
-        }
-
-        for (Orchid key : keysToRemove) {
-            linkedHashMap.remove(key);
-        }
+        // спочатку збираємо ключі пар із заданим значенням у список,
+        // потім видаляємо їх: змінювати Map під час обходу її потоку не можна
+        List<Orchid> keysToRemove = linkedHashMap.entrySet().stream()
+                .filter(entry -> VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue()))
+                .map(Map.Entry::getKey)
+                .toList();
+        // linkedHashMap::remove - посилання на метод конкретного об'єкта: key -> linkedHashMap.remove(key)
+        keysToRemove.forEach(linkedHashMap::remove);
 
         PerformanceTracker.displayOperationTime(timeStart, "видалення за значенням з LinkedHashMap");
 

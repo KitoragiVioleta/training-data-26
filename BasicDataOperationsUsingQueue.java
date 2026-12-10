@@ -1,6 +1,5 @@
 import java.util.Queue;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.ArrayDeque;
 
 /**
@@ -46,10 +45,11 @@ public class BasicDataOperationsUsingQueue {
         locateMinMaxInQueue();
 
         // зберігаємо до файлу відсортовані значення з ArrayDeque (з повторами);
-        // черга зберігає порядок додавання, а не порядок значень, тому сортуємо копію
-        // її вмісту
-        Short[] sortedQueueValues = valueQueue.toArray(new Short[0]);
-        Arrays.sort(sortedQueueValues);
+        // черга зберігає порядок додавання, а не порядок значень, тому сортуємо потік
+        // її елементів; сама черга не змінюється
+        Short[] sortedQueueValues = valueQueue.stream()
+                .sorted()
+                .toArray(Short[]::new);
         DataFileHandler.writeArrayToFile(sortedQueueValues, BasicDataOperations.SORTED_FILE_PREFIX + ".queue.data");
 
         // Вилучення виконуємо після пошуку і запису файлу, щоб вони працювали з повним
@@ -68,9 +68,10 @@ public class BasicDataOperationsUsingQueue {
 
         // ArrayDeque зберігає елементи в циклічному масиві в порядку додавання (FIFO),
         // без жодного впорядкування за значенням. Тому бінарний пошук неможливий:
-        // contains() перебирає елементи від голови до хвоста й порівнює через equals();
-        // O(n).
-        boolean elementExists = this.valueQueue.contains(valueToSearch);
+        // anyMatch() перебирає елементи потоку від голови до хвоста, доки предикат
+        // не поверне true; O(n).
+        boolean elementExists = valueQueue.stream()
+                .anyMatch(value -> value.equals(valueToSearch));
 
         PerformanceTracker.displayOperationTime(timeStart, operationName);
 
@@ -94,11 +95,15 @@ public class BasicDataOperationsUsingQueue {
         long timeStart = System.nanoTime();
 
         // Елементи ArrayDeque не впорядковані за значенням, тому найменше і найбільше
-        // можуть бути будь-де. Collections.min() і Collections.max() обходять усі
-        // елементи черги ітератором і порівнюють їх через compareTo(); кожен виклик
-        // O(n).
-        Short minValue = Collections.min(valueQueue);
-        Short maxValue = Collections.max(valueQueue);
+        // можуть бути будь-де. min() і max() обходять увесь потік і порівнюють
+        // елементи через compareTo(); кожен виклик O(n). Результат - Optional<Short>;
+        // черга не порожня, тому значення є.
+        Short minValue = valueQueue.stream()
+                .min(Short::compareTo)
+                .orElseThrow();
+        Short maxValue = valueQueue.stream()
+                .max(Short::compareTo)
+                .orElseThrow();
 
         PerformanceTracker.displayOperationTime(timeStart,
                 "визначення мiнiмального i максимального значення в ArrayDeque<Short>");

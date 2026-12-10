@@ -1,5 +1,4 @@
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.TreeSet;
 import java.util.Set;
 
@@ -48,10 +47,10 @@ public class BasicDataOperationsUsingSet {
         analyzeDuplicates();
 
         // зберігаємо до файлу відсортовані унікальні значення з TreeSet (без повторів);
-        // TreeSet уже впорядкований, тож Arrays.sort тут лише гарантує порядок для
-        // будь-якої реалізації Set
-        Short[] sortedSetValues = valueSet.toArray(new Short[0]);
-        Arrays.sort(sortedSetValues);
+        // sorted() упорядковує елементи потоку, toArray() збирає їх у масив
+        Short[] sortedSetValues = valueSet.stream()
+                .sorted()
+                .toArray(Short[]::new);
         DataFileHandler.writeArrayToFile(sortedSetValues, BasicDataOperations.SORTED_FILE_PREFIX + ".set.data");
     }
 
@@ -63,11 +62,11 @@ public class BasicDataOperationsUsingSet {
         String operationName = "пошук елемента '" + valueToSearch + "' в TreeSet<Short>";
         long timeStart = System.nanoTime();
 
-        // TreeSet зберігає елементи у збалансованому (червоно-чорному) дереві,
-        // впорядкованому за compareTo(). contains() спускається від кореня:
-        // на кожному вузлі порівнює шукане значення і йде вліво або вправо.
-        // Тому пошук займає O(log n), а не перебирає всі елементи.
-        boolean elementExists = this.valueSet.contains(valueToSearch);
+        // anyMatch() перебирає елементи потоку, доки предикат не поверне true: це лінійний
+        // пошук, O(n). Метод contains() у TreeSet спускався б деревом за O(log n),
+        // але потік не використовує структуру дерева.
+        boolean elementExists = valueSet.stream()
+                .anyMatch(value -> value.equals(valueToSearch));
 
         PerformanceTracker.displayOperationTime(timeStart, operationName);
 
@@ -89,12 +88,14 @@ public class BasicDataOperationsUsingSet {
 
         long timeStart = System.nanoTime();
 
-        // TreeSet уже впорядкований, тож мінімум і максимум лежать на краях дерева
-        // (їх дали б first() і last()). Але Collections.min() і Collections.max()
-        // про це не знають: обходять усю множину ітератором і порівнюють через
-        // compareTo(); O(n).
-        Short minValue = Collections.min(valueSet);
-        Short maxValue = Collections.max(valueSet);
+        // min() і max() обходять увесь потік і порівнюють елементи через compareTo(), O(n).
+        // Результат - Optional<Short>; множина не порожня, тому значення є.
+        Short minValue = valueSet.stream()
+                .min(Short::compareTo)
+                .orElseThrow();
+        Short maxValue = valueSet.stream()
+                .max(Short::compareTo)
+                .orElseThrow();
 
         PerformanceTracker.displayOperationTime(timeStart,
                 "визначення мiнiмального i максимального значення в TreeSet<Short>");

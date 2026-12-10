@@ -2,6 +2,8 @@ import java.util.Vector;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * Клас BasicDataOperationsUsingList реалізує операції з колекціями типу Vector
@@ -87,7 +89,10 @@ public class BasicDataOperationsUsingList {
     void performArraySorting() {
         long timeStart = System.nanoTime();
 
-        Arrays.sort(valueArray);
+        // sorted() - проміжна операція, toArray() збирає елементи потоку в новий масив
+        valueArray = Arrays.stream(valueArray)
+                .sorted()
+                .toArray(Short[]::new);
         arraySorted = true;
 
         PerformanceTracker.displayOperationTime(timeStart, "сортування масиву Short[]");
@@ -102,16 +107,15 @@ public class BasicDataOperationsUsingList {
                 + (arraySorted ? "після сортування" : "до сортування");
         long timeStart = System.nanoTime();
 
-        int position = -1;
+        int position;
         if (arraySorted) {
             position = Arrays.binarySearch(valueArray, valueToSearch);
         } else {
-            for (int i = 0; i < valueArray.length; i++) {
-                if (valueArray[i].compareTo(valueToSearch) == 0) {
-                    position = i;
-                    break;
-                }
-            }
+            // потік індексів масиву: findFirst() зупиняє перебір на першому збігу
+            position = IntStream.range(0, valueArray.length)
+                    .filter(index -> valueArray[index].compareTo(valueToSearch) == 0)
+                    .findFirst()
+                    .orElse(-1);
         }
 
         PerformanceTracker.displayOperationTime(timeStart, operationName);
@@ -137,21 +141,21 @@ public class BasicDataOperationsUsingList {
                 + (arraySorted ? "після сортування" : "до сортування");
         long timeStart = System.nanoTime();
 
-        Short minValue = valueArray[0];
-        Short maxValue = valueArray[0];
+        Short minValue;
+        Short maxValue;
 
         if (arraySorted) {
             // у відсортованому масиві граничні значення лежать на його кінцях
+            minValue = valueArray[0];
             maxValue = valueArray[valueArray.length - 1];
         } else {
-            for (Short currentValue : valueArray) {
-                if (currentValue.compareTo(minValue) < 0) {
-                    minValue = currentValue;
-                }
-                if (currentValue.compareTo(maxValue) > 0) {
-                    maxValue = currentValue;
-                }
-            }
+            // min() і max() повертають Optional<Short>; масив не порожній, тому значення є
+            minValue = Arrays.stream(valueArray)
+                    .min(Short::compareTo)
+                    .orElseThrow();
+            maxValue = Arrays.stream(valueArray)
+                    .max(Short::compareTo)
+                    .orElseThrow();
         }
 
         PerformanceTracker.displayOperationTime(timeStart, operationName);
@@ -169,18 +173,16 @@ public class BasicDataOperationsUsingList {
                 + (listSorted ? "після сортування" : "до сортування");
         long timeStart = System.nanoTime();
 
-        int position = -1;
+        int position;
         if (listSorted) {
             position = Collections.binarySearch(valueList, valueToSearch);
         } else {
-            int index = 0;
-            for (Short value : valueList) {
-                if (value.compareTo(valueToSearch) == 0) {
-                    position = index;
-                    break;
-                }
-                index++;
-            }
+            // takeWhile() пропускає елементи до першого збігу, count() рахує їх:
+            // кількість елементів перед шуканим і є його позицією
+            long elementsBeforeMatch = valueList.stream()
+                    .takeWhile(value -> value.compareTo(valueToSearch) != 0)
+                    .count();
+            position = elementsBeforeMatch < valueList.size() ? (int) elementsBeforeMatch : -1;
         }
 
         PerformanceTracker.displayOperationTime(timeStart, operationName);
@@ -214,8 +216,13 @@ public class BasicDataOperationsUsingList {
             minValue = valueList.get(0);
             maxValue = valueList.get(valueList.size() - 1);
         } else {
-            minValue = Collections.min(valueList);
-            maxValue = Collections.max(valueList);
+            // min() і max() повертають Optional<Short>; список не порожній, тому значення є
+            minValue = valueList.stream()
+                    .min(Short::compareTo)
+                    .orElseThrow();
+            maxValue = valueList.stream()
+                    .max(Short::compareTo)
+                    .orElseThrow();
         }
 
         PerformanceTracker.displayOperationTime(timeStart, operationName);
@@ -231,7 +238,10 @@ public class BasicDataOperationsUsingList {
     void sortList() {
         long timeStart = System.nanoTime();
 
-        Collections.sort(valueList);
+        // Collectors.toCollection(Vector::new) збирає відсортований потік у новий Vector
+        valueList = valueList.stream()
+                .sorted()
+                .collect(Collectors.toCollection(Vector::new));
         listSorted = true;
 
         PerformanceTracker.displayOperationTime(timeStart, "сортування Vector<Short>");
@@ -248,60 +258,25 @@ public class BasicDataOperationsUsingList {
         // назву операції будуємо до заміру, щоб склеювання рядка не потрапило у вимір
         String operationName = "вибірка даних: масив Short[], " + phase + ", умова: " + conditionDescription;
         long timeStart = System.nanoTime();
-        Short[] matches = new Short[values.length];
-        int count = 0;
-        int inspected = 0;
+        Short[] matches;
         if (!sorted) {
-            // Невпорядковані дані: перевіряємо кожне входження.
-            for (Short value : values) {
-                inspected++;
-                if (value.compareTo(lower) >= 0 && value.compareTo(upper) <= 0)
-                    matches[count++] = value;
-            }
+            // Невпорядковані дані: filter() перевіряє кожне входження.
+            matches = Arrays.stream(values)
+                    .filter(value -> value.compareTo(lower) >= 0 && value.compareTo(upper) <= 0)
+                    .toArray(Short[]::new);
         } else {
-            // Етап 1. Бінарним пошуком знаходимо перший елемент, не менший за нижню межу.
-            // Масив упорядкований, тому спочатку йдуть елементи, менші за lower, а після
-            // них решта.
-            // Шукаємо індекс, де закінчується перша частина, і з кожним кроком
-            // удвічі звужуємо проміжок [low; high), у якому цей індекс може бути.
-            int low = 0;
-            int high = values.length;
-            while (low < high) {
-                // середина проміжку; зсув >>> 1 ділить на 2 без переповнення int
-                int mid = (low + high) >>> 1;
-                inspected++;
-                // values[mid] < lower: шуканий індекс лежить правіше mid, тож відкидаємо ліву
-                // половину разом із mid;
-                // інакше values[mid] може бути шуканим, тож лишаємо mid і відкидаємо праву
-                // половину
-                if (values[mid].compareTo(lower) < 0)
-                    low = mid + 1;
-                else
-                    high = mid;
-            }
-            // Тепер low == high: це перший елемент >= lower (або values.length, якщо таких
-            // немає).
-            // Знадобилось близько log2(n) порівнянь замість перегляду всіх менших
-            // елементів.
-
-            // Етап 2. Від нижньої межі йдемо вправо до першого елемента, більшого за верхню
-            // межу.
-            // Усі елементи до нього вже >= lower, тому окремо перевіряти нижню межу не
-            // треба.
-            for (int i = low; i < values.length; i++) {
-                Short value = values[i];
-                inspected++;
-                // далі всі елементи ще більші, тож решту масиву можна не переглядати
-                if (value.compareTo(upper) > 0)
-                    break;
-                matches[count++] = value;
-            }
+            // Впорядковані дані: dropWhile() відкидає початкові значення, менші за lower,
+            // а takeWhile() зупиняє потік на першому значенні, більшому за upper,
+            // тож решта масиву не переглядається.
+            matches = Arrays.stream(values)
+                    .dropWhile(value -> value < lower)
+                    .takeWhile(value -> value <= upper)
+                    .toArray(Short[]::new);
         }
         PerformanceTracker.displayOperationTime(timeStart, operationName);
         // Друк результатів не входить у виміряний час пошуку.
-        System.out.println("Переглянуто елементів: " + inspected);
-        for (int i = 0; i < count; i++)
-            System.out.println(matches[i]);
+        Arrays.stream(matches).forEach(System.out::println);
+        int count = matches.length;
         System.out.println(
                 "У масиві знайдено " + count + " входжень (повтори враховано). Умова: " + conditionDescription + ".");
         return count;
@@ -317,63 +292,25 @@ public class BasicDataOperationsUsingList {
         // назву операції будуємо до заміру, щоб склеювання рядка не потрапило у вимір
         String operationName = "вибірка даних: Vector<Short>, " + phase + ", умова: " + conditionDescription;
         long timeStart = System.nanoTime();
-        Short[] matches = new Short[values.size()];
-        int count = 0;
-        int inspected = 0;
+        List<Short> matches;
         if (!sorted) {
-            // Невпорядковані дані: перевіряємо кожне входження.
-            for (Short value : values) {
-                inspected++;
-                if (value.compareTo(lower) >= 0 && value.compareTo(upper) <= 0)
-                    matches[count++] = value;
-            }
+            // Невпорядковані дані: filter() перевіряє кожне входження.
+            matches = values.stream()
+                    .filter(value -> value.compareTo(lower) >= 0 && value.compareTo(upper) <= 0)
+                    .toList();
         } else {
-            // Етап 1. Бінарним пошуком знаходимо перший елемент, не менший за нижню межу.
-            // Список упорядкований, тому спочатку йдуть елементи, менші за lower, а після
-            // них решта.
-            // Шукаємо індекс, де закінчується перша частина, і з кожним кроком
-            // удвічі звужуємо проміжок [low; high), у якому цей індекс може бути.
-            // Доступ get(mid) швидкий (O(1)) для Vector і ArrayList; для LinkedList він
-            // повільний.
-            int low = 0;
-            int high = values.size();
-            while (low < high) {
-                // середина проміжку; зсув >>> 1 ділить на 2 без переповнення int
-                int mid = (low + high) >>> 1;
-                inspected++;
-                // values.get(mid) < lower: шуканий індекс лежить правіше mid, тож відкидаємо
-                // ліву половину разом із mid;
-                // інакше values.get(mid) може бути шуканим, тож лишаємо mid і відкидаємо праву
-                // половину
-                if (values.get(mid).compareTo(lower) < 0)
-                    low = mid + 1;
-                else
-                    high = mid;
-            }
-            // Тепер low == high: це перший елемент >= lower (або values.size(), якщо таких
-            // немає).
-            // Знадобилось близько log2(n) порівнянь замість перегляду всіх менших
-            // елементів.
-
-            // Етап 2. Від нижньої межі йдемо вправо до першого елемента, більшого за верхню
-            // межу.
-            // Усі елементи до нього вже >= lower, тому окремо перевіряти нижню межу не
-            // треба.
-            java.util.ListIterator<Short> cursor0 = values.listIterator(low);
-            while (cursor0.hasNext()) {
-                Short value = cursor0.next();
-                inspected++;
-                // далі всі елементи ще більші, тож решту списку можна не переглядати
-                if (value.compareTo(upper) > 0)
-                    break;
-                matches[count++] = value;
-            }
+            // Впорядковані дані: dropWhile() відкидає початкові значення, менші за lower,
+            // а takeWhile() зупиняє потік на першому значенні, більшому за upper,
+            // тож решта списку не переглядається.
+            matches = values.stream()
+                    .dropWhile(value -> value < lower)
+                    .takeWhile(value -> value <= upper)
+                    .toList();
         }
         PerformanceTracker.displayOperationTime(timeStart, operationName);
         // Друк результатів не входить у виміряний час пошуку.
-        System.out.println("Переглянуто елементів: " + inspected);
-        for (int i = 0; i < count; i++)
-            System.out.println(matches[i]);
+        matches.forEach(System.out::println);
+        int count = matches.size();
         System.out.println(
                 "У List знайдено " + count + " входжень (повтори враховано). Умова: " + conditionDescription + ".");
         return count;
